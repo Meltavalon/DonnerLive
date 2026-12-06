@@ -68,6 +68,10 @@ void Engine::hardwareBlock(long index, ASIOTime *time) {
     if (index < 0 || index > 1) {
         return;
     }
+    LARGE_INTEGER start{};
+    if (callbackFrequency_) {
+        QueryPerformanceCounter(&start);
+    }
     hardware_.readInputs(index);
     auto sequence = InterlockedIncrement64(&shared_->hardwareCallbacks);
     if (resample_) {
@@ -97,7 +101,15 @@ void Engine::hardwareBlock(long index, ASIOTime *time) {
         }
     }
     auto routing = routes_.read();
-    router_.process(sources_, destinations_, routing, control_, frames_);
+    if (channelMixer_) {
+        channelMixer_->beginBlock();
+        channelMixer_->process(MixerSide::source, sources_, frames_);
+    }
+    router_.mix(sources_, destinations_, routing, frames_);
+    if (channelMixer_) {
+        channelMixer_->process(MixerSide::destination, destinations_, frames_);
+    }
+    router_.finish(sources_, destinations_, control_, frames_);
     InterlockedExchange(&control_->activeRevision, (LONG)routing.revision);
     InterlockedExchange(&control_->hostActive, ready && outputAvailable ? 1 : 0);
     for (int f = 0; f < frames_; f++) {
@@ -127,6 +139,23 @@ void Engine::hardwareBlock(long index, ASIOTime *time) {
     InterlockedExchange64(&shared_->latestInput, sequence);
     if (ready) {
         SetEvent(inputEvent_);
+    }
+    if (callbackFrequency_) {
+        recordCallback(start.QuadPart);
+    }
+}
+
+void Engine::recordCallback(uint64_t startTicks) {
+    LARGE_INTEGER end{};
+    QueryPerformanceCounter(&end);
+    const auto ticks = (uint64_t)end.QuadPart - startTicks;
+    callbackTicks_.fetch_add(ticks, std::memory_order_relaxed);
+    timedCallbacks_.fetch_add(1, std::memory_order_relaxed);
+    if (ticks > maxCallbackTicks_.load(std::memory_order_relaxed)) {
+        maxCallbackTicks_.store(ticks, std::memory_order_relaxed);
+    }
+    if (ticks > blockBudgetTicks_) {
+        overruns_.fetch_add(1, std::memory_order_relaxed);
     }
 }
 

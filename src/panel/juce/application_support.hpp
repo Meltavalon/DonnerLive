@@ -100,9 +100,9 @@ inline juce::File installBundledAsio() {
     return target;
 }
 
-inline juce::String registryString(const wchar_t *path, const wchar_t *name) {
+inline juce::String registryString(HKEY root, const wchar_t *path, const wchar_t *name) {
     HKEY key = nullptr;
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, path, 0, KEY_READ | KEY_WOW64_64KEY, &key) != ERROR_SUCCESS) {
+    if (RegOpenKeyExW(root, path, 0, KEY_READ | KEY_WOW64_64KEY, &key) != ERROR_SUCCESS) {
         return {};
     }
     wchar_t value[32768]{};
@@ -113,10 +113,12 @@ inline juce::String registryString(const wchar_t *path, const wchar_t *name) {
 }
 
 inline bool asioRegistered(const juce::File &dll) {
+    // Match COM's merged user/machine view, including a per-user path repair.
     return juce::File(registryString(
-               L"SOFTWARE\\Classes\\CLSID\\{6223CC56-3DB6-48D1-8CC0-A3CFB72683BE}\\InprocServer32", L"")) ==
+               HKEY_CLASSES_ROOT,
+               L"CLSID\\{6223CC56-3DB6-48D1-8CC0-A3CFB72683BE}\\InprocServer32", L"")) ==
                dll &&
-           registryString(L"SOFTWARE\\ASIO\\DonnerLive ASIO", L"CLSID") ==
+           registryString(HKEY_LOCAL_MACHINE, L"SOFTWARE\\ASIO\\DonnerLive ASIO", L"CLSID") ==
                "{6223CC56-3DB6-48D1-8CC0-A3CFB72683BE}";
 }
 

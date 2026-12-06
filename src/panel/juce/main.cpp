@@ -46,6 +46,7 @@ class App final : public JUCEApplication, private Timer {
     std::unique_ptr<ApplicationTray> tray;
     std::unique_ptr<AlertWindow> closeDialog;
     Workbench *workbench = nullptr;
+    std::unique_ptr<MixerControls> mixer;
     dl::EngineService engine;
     dl::EngineOptions options;
     LookAndFeel_V4 applicationLook;
@@ -63,6 +64,10 @@ class App final : public JUCEApplication, private Timer {
             }
             if (a == "--resample") {
                 result.resample = true;
+                continue;
+            }
+            if (a == "--audio-diagnostics") {
+                result.audioDiagnostics = true;
                 continue;
             }
             if (i + 1 >= args.size()) {
@@ -97,7 +102,7 @@ class App final : public JUCEApplication, private Timer {
         applicationLook.setColour(TextButton::buttonColourId, colour(0x304339));
         applicationLook.setColour(TextButton::textColourOffId, colour(ink));
         LookAndFeel::setDefaultLookAndFeel(&applicationLook);
-        workbench = new Workbench(root);
+        workbench = new Workbench(root, *mixer);
 
         workbench->toggleEngine = [this] {
             auto state = engine.state();
@@ -107,6 +112,7 @@ class App final : public JUCEApplication, private Timer {
                 }
                 engine.requestStop();
             } else {
+                mixer->service(true);
                 engine.start(options);
             }
         };
@@ -127,6 +133,7 @@ class App final : public JUCEApplication, private Timer {
 
     void hideWindow() {
         if (window && tray) {
+            mixer->closePluginEditor();
             window->setVisible(false);
             tray->setIconTooltip(String::fromUTF8("DonnerLive · 后台运行，点击显示主界面"));
         }
@@ -176,6 +183,9 @@ class App final : public JUCEApplication, private Timer {
             closeDialog.reset();
         }
         engine.stopAndWait();
+        if (mixer) {
+            mixer->captureStopped();
+        }
 
         tray.reset();
         window.reset();
@@ -196,6 +206,11 @@ class App final : public JUCEApplication, private Timer {
                 showWindow();
             }
             const auto state = engine.state();
+            if (state != previousState && state == dl::EngineService::State::stopped) {
+                mixer->captureStopped();
+            }
+            mixer->service(state == dl::EngineService::State::stopped ||
+                           state == dl::EngineService::State::failed);
             if (state != previousState) {
                 previousState = state;
                 if (state == dl::EngineService::State::failed) {
@@ -240,6 +255,12 @@ class App final : public JUCEApplication, private Timer {
             for (auto &a : args) {
                 a = a.unquoted();
             }
+            if (args.size() == 3 && (args[0] == "--scan-vst3-module" || args[0] == "--verify-vst3-module")) {
+                setApplicationReturnValue(
+                    VstCatalog::probe(File(args[1]), File(args[2]), args[0] == "--verify-vst3-module"));
+                quit();
+                return;
+            }
             auto root = applicationRoot();
 
             if (args.size() > 0 && args[0] == "--quit") {
@@ -263,8 +284,9 @@ class App final : public JUCEApplication, private Timer {
             const bool engineCommand = args.size() > 0 && args[0] == "--engine";
             const bool trayStart = args.size() > 0 && args[0] == "--tray";
             const bool startupFlags =
-                args.size() > 0 && (args[0] == "--frames" || args[0] == "--rate" || args[0] == "--resample" ||
-                                    args[0] == "--log-dir" || args[0] == "--routing-config");
+                args.size() > 0 &&
+                (args[0] == "--frames" || args[0] == "--rate" || args[0] == "--resample" ||
+                 args[0] == "--log-dir" || args[0] == "--routing-config" || args[0] == "--audio-diagnostics");
             if (args.size() > 0 && !engineCommand && !trayStart && !startupFlags) {
                 setApplicationReturnValue(command(root, args));
                 quit();
@@ -281,6 +303,8 @@ class App final : public JUCEApplication, private Timer {
                     quit();
                     return;
                 }
+                auto routingPath = options.config.empty() ? root / L"config/routing.txt" : options.config;
+                mixer = std::make_unique<MixerControls>(routingPath);
                 makeWindow(root);
 
                 showEvent = CreateEventW(nullptr, FALSE, FALSE, AppShowEvent);
@@ -299,8 +323,13 @@ class App final : public JUCEApplication, private Timer {
             }
 
             headless = engineCommand;
+            if (!mixer) {
+                auto routingPath = options.config.empty() ? root / L"config/routing.txt" : options.config;
+                mixer = std::make_unique<MixerControls>(routingPath);
+            }
+            options.mixer = &mixer->audio();
             engine.start(options);
-            startTimer(100);
+            startTimer(40);
         } catch (const std::exception &e) {
             std::cerr << e.what() << std::endl;
             setApplicationReturnValue(1);
@@ -316,6 +345,9 @@ class App final : public JUCEApplication, private Timer {
             closeDialog.reset();
         }
         engine.stopAndWait();
+        if (mixer) {
+            mixer->captureStopped();
+        }
         tray.reset();
         window.reset();
         workbench = nullptr;

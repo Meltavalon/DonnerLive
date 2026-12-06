@@ -38,6 +38,7 @@ and interfaces, adding virtual outputs and patch routing to the sound card.
 
 - 32 ASIO inputs and 32 returns, with connections shown for the channels requested by the host.
 - Patch, matrix, and connection-list views, with per-send gain, mute, disconnect, and undo.
+- Source and destination mixer strips with faders, mutes, meters, built-in EQ, compression, expansion, and VST3 inserts.
 - Virtual endpoint enable/disable and renaming; sample rate, buffer size, safety mode, and sound card digital volume and mute controls.
 - Audio processing continues in the system tray. Fully exiting stops audio and restores the driver mixer crosspoints used by the application.
 
@@ -56,6 +57,16 @@ If the sound card unexpectedly restarts, restart the engine manually.
 
 The current virtual backend recognizes the Wave Link device with ID `VID_0FD9&PID_0096`.
 The sound card control interface requires the official driver to be installed.
+
+Open the Mixer tab and select a channel strip to see its routing cables. Right-click a strip to dock it,
+assign it to a group, or set its colour. Use Ctrl-click to select several strips. Source inserts process
+the signal before it is sent to its destinations. Destination inserts process the summed signal.
+Scan the default VST3 locations or add a folder to find installed Windows x64 mono and stereo audio effects.
+DonnerLive displays plugin-reported latency. Automatic latency compensation is deferred.
+
+Scanning runs in a separate process. A VST3 effect runs inside DonnerLive and can interrupt audio if it crashes.
+After an unexpected exit, the chains are retained and third-party effects can be enabled one at a time.
+Mixer settings are stored alongside their routing file, for example `routing.txt.effects.xml`.
 
 ## Build from Source
 

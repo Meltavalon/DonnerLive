@@ -9,6 +9,7 @@
 #include <map>
 
 #include "style.hpp"
+#include "mixer_controls.hpp"
 
 namespace studio {
 enum Action {
@@ -44,7 +45,32 @@ enum Action {
     MenuPreset,
     MenuRate,
     MenuFrames,
-    MenuSafe
+    MenuSafe,
+    OpenMixer,
+    MixerPageStep,
+    MixerStripSelect,
+    MixerOrganize,
+    MixerOpenEffects,
+    MixerCloseEffects,
+    MixerShowRoutes,
+    MixerFader,
+    MixerMute,
+    MixerLink,
+    EffectAdd,
+    EffectInsert,
+    EffectSelect,
+    EffectMove,
+    EffectRemove,
+    EffectBypass,
+    ChainBypass,
+    EffectPageStep,
+    EffectEditValue,
+    ScanVst,
+    AddVstDirectory,
+    VstScanDetails,
+    VstEditor,
+    VstSave,
+    VstRecover
 };
 
 struct Hit {
@@ -60,6 +86,20 @@ class Workbench final : public Component, private Timer {
     ui::Session session;
 
   private:
+    MixerControls &mixer;
+    struct PositionedStrip {
+        MixerStrip strip;
+        Box bounds;
+    };
+    dl::MixerAddress mixerSelection{dl::MixerSide::source, -1};
+    std::vector<PositionedStrip> visibleMixerStrips;
+    std::set<int> selectedMixerStrips;
+    bool mixerInspector = false, revealMixerSelection = false;
+    int mixerOffset = 0;
+    int selectedEffect = 0, effectOffset = 0;
+    int draggedFader = -1;
+    Box draggedFaderTrack;
+    std::unique_ptr<FileChooser> vstDirectoryChooser;
     std::vector<dl::Endpoint> devices;
     std::unique_ptr<dl::EndpointStore> endpointStore;
     dl::DonnerSettings::State device{};
@@ -195,6 +235,27 @@ class Workbench final : public Component, private Timer {
     void audioPage(Graphics &g);
 
     void effectsPage(Graphics &g);
+    void mixerStrip(Graphics &g, const PositionedStrip &positioned, bool enabled);
+    void layoutMixerStrips(Graphics &g, const std::vector<MixerStrip> &strips, Box bounds);
+    void mixerWires(Graphics &g, Box bounds, const MixerStrip *selected);
+    void mixerEffectInspector(Graphics &g, float x, const MixerStrip &strip, bool editable);
+    std::vector<std::pair<int, int>> mixerRoutes(const MixerStrip &selected) const;
+    void showMixerRoutes(Box anchor);
+    void showMixerOrganization(Box anchor, dl::MixerAddress address);
+    void selectMixerStrip(dl::MixerAddress address, bool extend = false);
+    const StripStyle &stripStyle(const MixerStrip &strip) const;
+    bool mixerEditable() const;
+    void executeMixer(Hit h);
+    void dragMixerFader(float y);
+    void effectSidebar(Graphics &g, float x, bool enabled);
+    void effectParameters(Graphics &g, float x, const dl::EffectSlot &slot, bool enabled);
+    void executeEffect(Hit h);
+    void editEffectValue(Hit hit);
+    void openEffectMenu(Box anchor);
+    void addEffect(dl::EffectSlot slot);
+    void vstToolbar(Graphics &g, float sidebar);
+    void vstDetails(Graphics &g, float x, const dl::EffectSlot &slot, bool enabled);
+    void executeVst(Hit hit);
 
     void footer(Graphics &g);
 
@@ -216,7 +277,7 @@ class Workbench final : public Component, private Timer {
 
     void notify(String text, bool error = false);
 
-    explicit Workbench(std::filesystem::path root);
+    Workbench(std::filesystem::path root, MixerControls &mixerControls);
 
     ~Workbench() override;
 

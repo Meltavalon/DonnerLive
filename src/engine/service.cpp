@@ -42,12 +42,19 @@ bool EngineService::start(EngineOptions options) {
             if (!log || !errors) {
                 throw std::runtime_error("Audio log directory is not writable");
             }
-            auto engine =
-                std::make_unique<Engine>(options.resample, options.frames, options.rate, log, errors);
-            engine->open(directory,
-                         options.config.empty() ? options.root / L"config/routing.txt" : options.config);
-            state_ = stop_ ? State::stopping : State::running;
-            while (!stop_ && engine->wait(5)) {
+            auto engine = std::make_unique<Engine>(options.resample,
+                                                   options.frames,
+                                                   options.rate,
+                                                   log,
+                                                   errors,
+                                                   options.mixer,
+                                                   options.audioDiagnostics);
+            const auto config =
+                options.config.empty() ? options.root / L"config/routing.txt" : options.config;
+            if (engine->open(directory, config, stop_)) {
+                state_ = stop_ ? State::stopping : State::running;
+                while (!stop_ && engine->wait(5)) {
+                }
             }
             state_ = State::stopping;
             engine->close();

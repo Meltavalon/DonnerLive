@@ -250,6 +250,37 @@ void Workbench::execute(Hit h) {
     menu.clear();
     guard([&] {
         switch (h.action) {
+        case OpenMixer:
+        case MixerPageStep:
+        case MixerStripSelect:
+        case MixerOrganize:
+        case MixerOpenEffects:
+        case MixerCloseEffects:
+        case MixerShowRoutes:
+        case MixerFader:
+        case MixerMute:
+        case MixerLink:
+            executeMixer(h);
+            break;
+        case EffectAdd:
+        case EffectInsert:
+        case EffectSelect:
+        case EffectMove:
+        case EffectRemove:
+        case EffectBypass:
+        case ChainBypass:
+        case EffectPageStep:
+        case EffectEditValue:
+            executeEffect(h);
+            break;
+        case ScanVst:
+        case AddVstDirectory:
+        case VstScanDetails:
+        case VstEditor:
+        case VstSave:
+        case VstRecover:
+            executeVst(h);
+            break;
         case Nav:
             page = h.a;
             tableScroll = scroll = 0;
@@ -534,7 +565,7 @@ void Workbench::timerCallback() {
     if (getTimerInterval() != interval) {
         startTimer(interval);
     }
-    if (page == 0 || refreshTicks % 10 == 0) {
+    if (page == 0 || page == 4 || refreshTicks % 10 == 0) {
         repaint();
     }
 }
@@ -581,7 +612,8 @@ void Workbench::notify(String text, bool error) {
     message(text, error);
 }
 
-Workbench::Workbench(std::filesystem::path root) : session(std::move(root)), hostDraft(session.host) {
+Workbench::Workbench(std::filesystem::path root, MixerControls &mixerControls)
+    : session(std::move(root)), mixer(mixerControls), hostDraft(session.host) {
     setOpaque(true);
     setLookAndFeel(&look);
     setWantsKeyboardFocus(true);
@@ -592,6 +624,7 @@ Workbench::Workbench(std::filesystem::path root) : session(std::move(root)), hos
 
     guard([&] { reloadDevices(); });
     guard([&] { readDeviceSettings(); });
+    guard([&] { session.refresh(); });
     buildPorts();
 
     startTimer(200);
@@ -629,6 +662,15 @@ void Workbench::mouseExit(const MouseEvent &) {
 void Workbench::mouseDown(const MouseEvent &e) {
     grabKeyboardFocus();
     mouse = {e.position.x, e.position.y};
+    if (page == 4 && e.mods.isPopupMenu()) {
+        for (const auto &positioned : visibleMixerStrips) {
+            if (positioned.bounds.contains(e.position)) {
+                showMixerOrganization(positioned.bounds.withHeight(28), positioned.strip.address());
+                break;
+            }
+        }
+        return;
+    }
     if (!menu.empty()) {
         for (auto h : menuHits) {
             if (h.box.contains(e.position)) {
@@ -662,16 +704,32 @@ void Workbench::mouseDown(const MouseEvent &e) {
         } else if (h.action == Volume) {
             draggedVolumeChannel = h.a;
             updateDraggedSlider(mouse);
+        } else if (h.action == MixerFader) {
+            draggedFader = h.a;
+            draggedFaderTrack = h.box;
+            dragMixerFader(mouse.y);
+        } else if (h.action == MixerStripSelect && e.mods.isCommandDown()) {
+            const auto side = h.a < r::Ports ? dl::MixerSide::source : dl::MixerSide::destination;
+            selectMixerStrip({side, h.a % r::Ports}, true);
+            repaint();
         } else {
             execute(h);
         }
         return;
     }
+    if (page == 4) {
+        mixerSelection.port = -1;
+        selectedMixerStrips.clear();
+        mixerInspector = false;
+        repaint();
+    }
 }
 
 void Workbench::mouseDrag(const MouseEvent &e) {
     mouse = {e.position.x, e.position.y};
-    if (draggingGain || draggedVolumeChannel >= 0) {
+    if (draggedFader >= 0) {
+        dragMixerFader(mouse.y);
+    } else if (draggingGain || draggedVolumeChannel >= 0) {
         updateDraggedSlider(mouse);
     } else if (wireAnchor >= 0) {
         draggingWire = e.getDistanceFromDragStart() > 5;
@@ -680,6 +738,10 @@ void Workbench::mouseDrag(const MouseEvent &e) {
 }
 
 void Workbench::mouseUp(const MouseEvent &e) {
+    if (draggedFader >= 0) {
+        draggedFader = -1;
+        guard([&] { mixer.changed(); });
+    }
     if (draggingGain) {
         draggingGain = false;
         guard([&] { setGain(draftGain); });
@@ -729,6 +791,8 @@ void Workbench::mouseWheelMove(const MouseEvent &, const MouseWheelDetails &whee
     int step = wheel.deltaY < 0 || wheel.deltaX < 0 ? 1 : -1;
     if (page == 0 && view == 0) {
         scroll = jmax(0, scroll + step);
+    } else if (page == 4) {
+        mixerOffset = jmax(0, mixerOffset + step);
     } else {
         tableScroll = jmax(0, tableScroll + step * 2);
     }

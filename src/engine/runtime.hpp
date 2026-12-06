@@ -9,6 +9,7 @@
 #include "host_usage.hpp"
 #include "driver_settings.hpp"
 #include "audio_config.hpp"
+#include "mixer.hpp"
 #include <filesystem>
 #include <fstream>
 #include <ostream>
@@ -30,6 +31,10 @@ class Engine {
     v2::Control *control_ = nullptr;
     v2::RouteExchange routes_;
     v2::Router router_;
+    Mixer *channelMixer_;
+    const bool audioDiagnostics_;
+    uint64_t nextTimingReport_ = 0, callbackFrequency_ = 0, blockBudgetTicks_ = 0;
+    std::atomic<uint64_t> timedCallbacks_{0}, callbackTicks_{0}, maxCallbackTicks_{0}, overruns_{0};
     std::filesystem::path configPath_;
     int frames_ = Frames;
     double requestedRate_ = 0;
@@ -60,6 +65,8 @@ class Engine {
     void hardwareBlock(long index, ASIOTime *time);
 
     void virtualBlock(long index);
+    void recordCallback(uint64_t startTicks);
+    void reportTiming();
 
     void acquireOwnership();
     void initialiseAudioMapping();
@@ -73,11 +80,19 @@ class Engine {
                     const AudioConfig &desiredAudio);
 
   public:
-    explicit Engine(bool resample, int frames, double rate, std::ostream &log, std::ostream &errors);
+    Engine(bool resample,
+           int frames,
+           double rate,
+           std::ostream &log,
+           std::ostream &errors,
+           Mixer *mixer,
+           bool audioDiagnostics);
 
     ~Engine();
 
-    void open(const std::filesystem::path &folder, const std::filesystem::path &config);
+    bool open(const std::filesystem::path &folder,
+              const std::filesystem::path &config,
+              const std::atomic<bool> &stopRequested);
 
     bool wait(int milliseconds);
 

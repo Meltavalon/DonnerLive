@@ -7,11 +7,15 @@
 #include <thread>
 
 namespace dl {
+class Mixer;
+
 struct EngineOptions {
     std::filesystem::path root, config, logDirectory;
     bool resample = false;
+    bool audioDiagnostics = false;
     int frames = 0;
     double rate = 0;
+    Mixer *mixer = nullptr;
 };
 
 class EngineService {

@@ -46,7 +46,8 @@ target_include_directories(DonnerLive.ASIO PRIVATE "${DONNER_ASIO_SDK_ROOT}/comm
 target_link_libraries(DonnerLive.ASIO PRIVATE ole32 uuid avrt shell32)
 target_link_options(DonnerLive.ASIO PRIVATE /EXPORT:DllGetClassObject /EXPORT:DllCanUnloadNow)
 
-set(engine_sources src/engine/service.cpp src/engine/runtime.cpp src/engine/runtime_audio.cpp)
+set(engine_sources src/engine/service.cpp src/engine/runtime.cpp src/engine/runtime_audio.cpp
+    src/engine/mixer.cpp src/engine/effects.cpp)
 add_library(DonnerLive.Engine STATIC ${engine_sources})
 target_include_directories(DonnerLive.Engine PUBLIC "${DONNER_ASIO_SDK_ROOT}/common")
 target_link_libraries(DonnerLive.Engine PUBLIC ole32 uuid propsys shlwapi version avrt advapi32 shell32)
@@ -59,14 +60,16 @@ juce_add_binary_data(DonnerLive.AsioResource NAMESPACE DonnerAsio HEADER_NAME Do
 add_dependencies(DonnerLive.AsioResource DonnerLive.ASIO)
 
 juce_add_gui_app(DonnerLive.Panel PRODUCT_NAME "DonnerLive" COMPANY_NAME "DonnerLive" VERSION ${PROJECT_VERSION})
-set(panel_sources src/panel/juce/main.cpp src/panel/juce/commands.cpp
+set(panel_sources src/panel/juce/main.cpp src/panel/juce/commands.cpp src/panel/juce/mixer_controls.cpp
+    src/panel/juce/mixer_view.cpp src/panel/juce/mixer_routes.cpp src/panel/juce/effects_view.cpp src/panel/juce/vst_host.cpp
+    src/panel/juce/vst_catalog.cpp src/panel/juce/vst_view.cpp
     src/panel/juce/workbench.cpp src/panel/juce/workbench_rendering.cpp)
 target_sources(DonnerLive.Panel PRIVATE ${panel_sources})
 set_target_properties(DonnerLive.Panel PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 target_compile_definitions(DonnerLive.Panel PRIVATE
-    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1)
+    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_PLUGINHOST_VST3=1)
 target_link_libraries(DonnerLive.Panel PRIVATE DonnerLive.Engine DonnerLive.AsioResource
-    juce::juce_gui_extra juce::juce_recommended_config_flags)
+    juce::juce_audio_processors juce::juce_recommended_config_flags)
 
 foreach(target DonnerLive.ASIO DonnerLive.Engine DonnerLive.Panel)
     target_compile_definitions(${target} PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
@@ -86,7 +89,8 @@ install(FILES "${DONNER_JUCE_ROOT}/LICENSE.md" "${DONNER_JUCE_ROOT}/JUCE.spdx.js
     DESTINATION licenses/JUCE COMPONENT Runtime)
 install(FILES "${DONNER_ASIO_SDK_ROOT}/LICENSE.txt" LICENSE-GPL-3.0
     DESTINATION licenses/ASIO COMPONENT Runtime)
-foreach(module juce_core juce_events juce_data_structures juce_graphics juce_gui_basics juce_gui_extra)
+foreach(module juce_core juce_events juce_data_structures juce_graphics juce_gui_basics juce_gui_extra
+        juce_audio_basics juce_audio_processors juce_audio_processors_headless)
     file(GLOB_RECURSE module_notices RELATIVE "${DONNER_JUCE_ROOT}/modules" LIST_DIRECTORIES FALSE
         "${DONNER_JUCE_ROOT}/modules/${module}/LICENSE*"
         "${DONNER_JUCE_ROOT}/modules/${module}/COPYING*"
@@ -139,3 +143,28 @@ set(CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS [=[
     SetRegView lastused
 ]=])
 include(CPack)
+
+include(CTest)
+option(DONNERLIVE_TEST_VST3 "Build the VST3 integration test fixture" OFF)
+if(BUILD_TESTING)
+    add_executable(DonnerLive.MixerTests tests/mixer_tests.cpp)
+    target_link_libraries(DonnerLive.MixerTests PRIVATE DonnerLive.Engine)
+    target_compile_definitions(DonnerLive.MixerTests PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+    add_test(NAME DonnerLive.Mixer COMMAND DonnerLive.MixerTests)
+    if(DONNERLIVE_TEST_VST3)
+        juce_add_plugin(DonnerLive.VstFixture
+            COMPANY_NAME DonnerLive PLUGIN_MANUFACTURER_CODE Dnrl PLUGIN_CODE Fx01
+            FORMATS VST3 PRODUCT_NAME "DonnerLive Test Effect" COPY_PLUGIN_AFTER_BUILD FALSE
+            VST3_AUTO_MANIFEST FALSE)
+        target_sources(DonnerLive.VstFixture PRIVATE tests/vst_fixture.cpp)
+        target_compile_definitions(DonnerLive.VstFixture PRIVATE
+            JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+        target_link_libraries(DonnerLive.VstFixture PRIVATE juce::juce_audio_processors)
+        add_test(NAME DonnerLive.VST3
+            COMMAND ${CMAKE_COMMAND}
+                -DHOST=$<TARGET_FILE:DonnerLive.Panel>
+                -DPLUGIN=$<TARGET_FILE:DonnerLive.VstFixture_VST3>
+                -DREPORT=${CMAKE_CURRENT_BINARY_DIR}/vst3-fixture-report.xml
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_vst_fixture.cmake)
+    endif()
+endif()

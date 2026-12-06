@@ -6,6 +6,7 @@ DonnerLive project source is licensed under AGPL-3.0-only. Dependency source ret
 | --- | --- | --- | --- |
 | JUCE | 9.0.4 | GNU AGPL version 3 | CMake downloads the pinned upstream release archive |
 | Steinberg ASIO SDK | 2.3.4 (2025-10-15 archive) | GNU GPL version 3 alternative | CMake downloads the pinned Steinberg SDK archive |
+| Steinberg VST 3 SDK | As bundled in JUCE 9.0.4 | MIT | Included in JUCE's audio processor module |
 
 Download URLs and SHA256 checksums are defined in the root `CMakeLists.txt`. Dependency sources are cached
 under `build/_deps` and are not vendored in this repository. The installer contains the compiled application,
@@ -17,6 +18,10 @@ Keep these notices with source and binary distributions. The build copies the JU
 inventory, and license/readme/provenance files from the linked modules to `licenses/JUCE`. These include
 the notices for zlib, HarfBuzz, SheenBidi, LunaSVG, PlutoVG, libpng, IJG JPEG, and libwebp. The original
 dependency headers retain any additional notices when distributing the corresponding source.
+
+The VST3 host uses the VST SDK that JUCE ships in `juce_audio_processors_headless/format_types/VST3_SDK`.
+The installer includes its MIT license and copyright notices under `licenses/JUCE/modules`.
+Third-party VST3 effects are installed separately by the user under their publishers' terms.
 
 The pinned ASIO SDK offers a GPL version 3 alternative in `LICENSE.txt`. Use that alternative for this AGPL
 project. GPLv3 and AGPLv3 explicitly permit combined works under their respective section 13 provisions.

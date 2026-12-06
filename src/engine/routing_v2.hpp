@@ -254,11 +254,10 @@ class Router {
 
   public:
     template <int Capacity>
-    void process(const float (&source)[Ports][Capacity],
-                 float (&destination)[Ports][Capacity],
-                 const Routes &routes,
-                 Control *control,
-                 int frames = Frames) {
+    void mix(const float (&source)[Ports][Capacity],
+             float (&destination)[Ports][Capacity],
+             const Routes &routes,
+             int frames) {
         if (frames < 1 || frames > Capacity) {
             return;
         }
@@ -275,6 +274,16 @@ class Router {
             }
         }
         previous_ = routes;
+    }
+
+    template <int Capacity>
+    void finish(const float (&source)[Ports][Capacity],
+                float (&destination)[Ports][Capacity],
+                Control *control,
+                int frames) {
+        if (frames < 1 || frames > Capacity) {
+            return;
+        }
         for (int channel = 0; channel < Ports; ++channel) {
             measureAndLimit(source[channel], destination[channel], channel, control, frames);
         }

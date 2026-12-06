@@ -139,7 +139,7 @@ void Workbench::header(Graphics &g) {
                      String::fromUTF8("宿主通道"),
                      String::fromUTF8("虚拟设备"),
                      String::fromUTF8("声卡控制"),
-                     String::fromUTF8("效果器")};
+                     String::fromUTF8("调音台")};
     float start = 252;
     for (int i = 0; i < 5; i++) {
         Box b{start + i * 108, 15, 100, 34};
@@ -154,11 +154,23 @@ void Workbench::header(Graphics &g) {
     auto state = engineState ? engineState() : dl::EngineService::State::stopped;
     bool changing =
         state == dl::EngineService::State::starting || state == dl::EngineService::State::stopping;
-    String engineLabel = state == dl::EngineService::State::starting   ? String::fromUTF8("正在启动…")
-                         : state == dl::EngineService::State::stopping ? String::fromUTF8("正在停止…")
-                         : session.online                              ? String::fromUTF8("停止引擎")
-                                                                       : String::fromUTF8("启动引擎");
-    button(g, engineLabel, {right - 118, 15, 118, 34}, Engine, 0, 0, session.online, !changing, 6);
+    const bool externalEngine = session.online && session.enginePid != GetCurrentProcessId();
+    auto engineLabel = String::fromUTF8(session.online ? "停止引擎" : "启动引擎");
+    if (externalEngine) {
+        engineLabel = String::fromUTF8("外部引擎");
+    } else if (changing) {
+        engineLabel =
+            String::fromUTF8(state == dl::EngineService::State::starting ? "正在启动…" : "正在停止…");
+    }
+    button(g,
+           engineLabel,
+           {right - 118, 15, 118, 34},
+           Engine,
+           0,
+           0,
+           session.online,
+           !changing && !externalEngine,
+           6);
     text(g,
          session.online ? String::fromUTF8("引擎运行中") : String::fromUTF8("离线编辑"),
          {right - 238, 19, 108, 26},
@@ -516,11 +528,14 @@ void Workbench::inspector(Graphics &g) {
          14,
          ink,
          true);
-    Box slot{w - 194, y + 20, 170, 44};
-    outline(g, slot, 0x48515b, 6);
-    icon(g, 2, {slot.getX() + 10, y + 29, 24, 24}, 0x85919f);
-    text(g, "VST3", {slot.getX() + 44, y + 23, 110, 20}, 13, muted, true);
-    text(g, String::fromUTF8("尚未接入"), {slot.getX() + 44, y + 42, 110, 17}, 11, muted);
+    button(g,
+           String::fromUTF8("打开调音台"),
+           {w - 194, y + 20, 170, 44},
+           OpenMixer,
+           selectedPort,
+           selectedRow == 0 || selectedRow == 2,
+           false,
+           selected || wireAnchor >= 0);
 }
 
 void Workbench::hostPage(Graphics &g) {
@@ -752,51 +767,6 @@ void Workbench::audioPage(Graphics &g) {
     text(g, String::fromUTF8("驱动版本  ") + str(device.driverVersion), {32, h - 70, w - 64, 24}, 11, muted);
 }
 
-void Workbench::effectsPage(Graphics &g) {
-    float w = (float)getWidth();
-    text(g, String::fromUTF8("效果器"), {32, 88, 300, 34}, 23, ink, true);
-    text(g,
-         String::fromUTF8("为每个通道安排独立的插入效果链，处理后再发送到不同去向。"),
-         {32, 130, w - 64, 26},
-         13,
-         muted);
-    fill(g, {32, 198, w - 64, 236}, surface, 10);
-    icon(g, 1, {60, 224, 36, 36}, blue);
-    text(g, "VST3", {112, 220, 300, 40}, 26, ink, true);
-    text(g, String::fromUTF8("JUCE 插件宿主扩展位"), {112, 270, w - 160, 32}, 17, ink, true);
-    text(g,
-         String::fromUTF8("界面与通道上下文已预留。插件扫描、实例加载、实时音频处理和延迟补偿尚未接入。"),
-         {112, 314, w - 160, 30},
-         13,
-         muted);
-    text(g,
-         String::fromUTF8("当前没有运行中的插件，音频仍由现有路由引擎处理。"),
-         {112, 357, w - 160, 30},
-         13,
-         muted);
-    const wchar_t *steps[] = {L"通道输入", L"插入效果链", L"发送 / 路由", L"目标通道"};
-    float cw = (w - 112) / 4;
-    for (int i = 0; i < 4; i++) {
-        float x = 40 + i * cw;
-        outline(g, {x, 488, cw - 36, 80}, i == 1 ? 0x527f69 : border, 7);
-        text(g,
-             str(steps[i]),
-             {x + 12, 506, cw - 60, 40},
-             16,
-             i == 1 ? mint : ink,
-             true,
-             Justification::centred);
-        if (i < 3) {
-            icon(g, 3, {x + cw - 31, 512, 22, 32});
-        }
-    }
-    text(g,
-         String::fromUTF8("每条效果链预留：插件顺序、旁路、状态恢复、延迟与独立编辑器窗口。"),
-         {40, 616, w - 80, 28},
-         13,
-         muted);
-}
-
 void Workbench::footer(Graphics &g) {
     float w = (float)getWidth(), y = (float)getHeight() - 28;
     fill(g, {0, y, w, 28}, 0x111418);
@@ -806,6 +776,8 @@ void Workbench::footer(Graphics &g) {
         s = notice;
     } else if (hoveredHit >= 0 && hoveredHit < (int)hits.size() && hits[hoveredHit].tip.isNotEmpty()) {
         s = hits[hoveredHit].tip;
+    } else if (page == 4) {
+        s = String::fromUTF8("拖动推子调整通道电平    选择效果后可编辑参数或切换旁路");
     } else {
         s = String::fromUTF8("双击连线断开    Ctrl+Z 撤销    Delete 断开    Esc 取消");
     }

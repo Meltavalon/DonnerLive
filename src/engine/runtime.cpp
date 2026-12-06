@@ -165,6 +165,13 @@ void Engine::startAudio(const std::filesystem::path &folder,
     shared_->outputLatency = (LONG)std::max((double)(hardware_.outputLatency + frames_),
                                             (virtual_.outputLatency * ratio + frames_ * 3));
     shared_->bufferFrames = frames_;
+    if (audioDiagnostics_) {
+        LARGE_INTEGER frequency{};
+        QueryPerformanceFrequency(&frequency);
+        callbackFrequency_ = frequency.QuadPart;
+        blockBudgetTicks_ = (uint64_t)(callbackFrequency_ * frames_ / hardware_.rate);
+        nextTimingReport_ = GetTickCount64() + 15000;
+    }
     virtual_.start();
     hardware_.start();
     const auto verifiedAudio = settings.read();
@@ -185,14 +192,23 @@ void Engine::startAudio(const std::filesystem::path &folder,
          << std::endl;
 }
 
-Engine::Engine(bool resample, int frames, double rate, std::ostream &log, std::ostream &errors)
-    : log_(log), errors_(errors), frames_(frames), requestedRate_(rate), resample_(resample) {}
+Engine::Engine(bool resample,
+               int frames,
+               double rate,
+               std::ostream &log,
+               std::ostream &errors,
+               Mixer *mixer,
+               bool audioDiagnostics)
+    : log_(log), errors_(errors), channelMixer_(mixer), audioDiagnostics_(audioDiagnostics), frames_(frames),
+      requestedRate_(rate), resample_(resample) {}
 
 Engine::~Engine() {
     close();
 }
 
-void Engine::open(const std::filesystem::path &folder, const std::filesystem::path &config) {
+bool Engine::open(const std::filesystem::path &folder,
+                  const std::filesystem::path &config,
+                  const std::atomic<bool> &stopRequested) {
     host_ = loadHost(config.parent_path() / L"host.txt");
     acquireOwnership();
     const auto audioPath = std::filesystem::absolute(config).parent_path() / L"audio.txt";
@@ -205,10 +221,30 @@ void Engine::open(const std::filesystem::path &folder, const std::filesystem::pa
     initialiseAudioMapping();
     initialiseRoutingControl(config);
     openBackends(settings, desiredAudio, beforeAudio);
+    if (channelMixer_) {
+        channelMixer_->setFormat({(int)std::lround(hardware_.rate), frames_});
+        const auto deadline = GetTickCount64() + 5000;
+        while (!channelMixer_->graphReady() && GetTickCount64() < deadline) {
+            if (stopRequested || WaitForSingleObject(stopEvent_, 2) == WAIT_OBJECT_0) {
+                return false;
+            }
+        }
+        if (!channelMixer_->graphReady()) {
+            errors_ << "Effect preparation timed out; starting with dry audio\n";
+        }
+    }
+    if (stopRequested || WaitForSingleObject(stopEvent_, 0) == WAIT_OBJECT_0) {
+        return false;
+    }
     startAudio(folder, audioPath, settings, desiredAudio);
+    return true;
 }
 
 bool Engine::wait(int milliseconds) {
+    if (callbackFrequency_ && GetTickCount64() >= nextTimingReport_) {
+        reportTiming();
+        nextTimingReport_ = GetTickCount64() + 15000;
+    }
     MSG msg;
     while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
         TranslateMessage(&msg);
@@ -282,6 +318,12 @@ void Engine::close() {
     }
     hardware_.stop();
     virtual_.stop();
+    if (callbackFrequency_) {
+        reportTiming();
+    }
+    if (channelMixer_) {
+        channelMixer_->setFormat({});
+    }
     hardware_.close();
     virtual_.close();
     active_ = nullptr;
@@ -318,5 +360,21 @@ void Engine::close() {
         CloseHandle(owner_);
         owner_ = nullptr;
     }
+}
+
+void Engine::reportTiming() {
+    const auto blocks = timedCallbacks_.load(std::memory_order_relaxed);
+    const auto microseconds = 1000000.0 / callbackFrequency_;
+    log_ << "{\"event\":\"audioTiming\",\"blocks\":" << blocks << ",\"meanUs\":"
+         << (blocks ? microseconds * callbackTicks_.load(std::memory_order_relaxed) / blocks : 0)
+         << ",\"maxUs\":" << microseconds * maxCallbackTicks_.load(std::memory_order_relaxed)
+         << ",\"overBudget\":" << overruns_.load(std::memory_order_relaxed)
+         << ",\"virtualInputUnderflows\":" << virtualInputQueue_.underflows.load(std::memory_order_relaxed)
+         << ",\"virtualInputOverflows\":" << virtualInputQueue_.overflows.load(std::memory_order_relaxed)
+         << ",\"virtualOutputUnderflows\":" << virtualOutputQueue_.underflows.load(std::memory_order_relaxed)
+         << ",\"virtualOutputOverflows\":" << virtualOutputQueue_.overflows.load(std::memory_order_relaxed)
+         << ",\"hostCallbacks\":" << read64(&shared_->hostCallbacks)
+         << ",\"hostSkipped\":" << read64(&shared_->hostSkipped)
+         << ",\"lateHostOutputs\":" << read64(&shared_->lateOutputs) << "}" << std::endl;
 }
 } // namespace dl
