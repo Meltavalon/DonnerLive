@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 cmake_minimum_required(VERSION 3.24)
 set(CMAKE_TRY_COMPILE_CONFIGURATION Release)
-project(DonnerLive VERSION 1.0.0 LANGUAGES C CXX)
+project(DonnerLive VERSION 1.0.1 LANGUAGES C CXX)
 
 if(NOT WIN32 OR NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "Build from the Visual Studio x64 Native Tools command prompt.")
